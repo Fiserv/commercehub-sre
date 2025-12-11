@@ -1,0 +1,146 @@
+# .gitlab-ci.yml
+# Pipeline to auto-tag and mirror code to public GitHub repository on V1 branch merges
+
+variables:
+  GITHUB_REPO_URL: "https://github.com/Fiserv/commercehub-sre.git"
+  GIT_STRATEGY: clone
+  GIT_DEPTH: 0
+
+stages:
+- tag
+- validate
+- mirror
+- notify
+
+# Run only on V1 branch
+workflow:
+  rules:
+  - if: '$CI_COMMIT_BRANCH == "V1" && $CI_PIPELINE_SOURCE == "push"'
+
+create_tag:
+  stage: tag
+  image: ${MAVEN_JAVA17_IMAGE}
+  before_script:
+  - apk add --no-cache curl jq
+  - git config --global user.email "ci@yourcompany.com"
+  - git config --global user.name "GitLab CI"
+  script:
+  - echo "Creating incremental tag"
+  # Get latest tag
+  - LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
+  - echo "Latest tag: ${LATEST_TAG:-none}"
+
+  # Calculate next version (increment patch version)
+  - |
+    if [ -z "$LATEST_TAG" ]; then
+        NEW_TAG="v1.0.0"
+    else
+        VERSION=${LATEST_TAG#v}
+        MAJOR=$(echo $VERSION | cut -d. -f1)
+        MINOR=$(echo $VERSION | cut -d. -f2)
+        PATCH=$(echo $VERSION | cut -d. -f3)
+        PATCH=$((PATCH + 1))
+        NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+    fi
+
+  - echo "Creating new tag: ${NEW_TAG}"
+  - git tag -a ${NEW_TAG} -m "Auto-generated release ${NEW_TAG}"
+
+  # Push tag back to GitLab
+  - git remote set-url origin https://oauth2:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git
+  - git push origin ${NEW_TAG}
+
+  - echo "NEW_TAG=${NEW_TAG}" >> build.env
+  artifacts:
+    reports:
+      dotenv: build.env
+
+validate_tag:
+  stage: validate
+  image: ${MAVEN_JAVA17_IMAGE}
+  script:
+  - echo "Validating tag ${NEW_TAG}"
+  - echo "Commit SHA ${CI_COMMIT_SHA}"
+  needs: [ "create_tag" ]
+
+mirror_to_github:
+  stage: mirror
+  image: ${MAVEN_JAVA17_IMAGE}
+  before_script:
+  - apk add --no-cache openssh-client
+  - mkdir -p ~/.ssh
+  - echo "${GITHUB_DEPLOY_KEY}" | tr -d '\r' > ~/.ssh/id_rsa
+  - chmod 600 ~/.ssh/id_rsa
+  - ssh-keyscan github.com >> ~/.ssh/known_hosts
+  - git config --global user.email "ci@yourcompany.com"
+  - git config --global user.name "GitLab CI"
+  script:
+  - echo "Mirroring tag ${NEW_TAG} to GitHub"
+
+  - git remote add github git@github.com:your-org/your-public-repo.git || git remote set-url github git@github.com:your-org/your-public-repo.git
+  - git fetch --all --tags
+
+  - git push github ${CI_COMMIT_SHA}:refs/heads/main --force
+  - git push github ${NEW_TAG}
+
+  - echo "Successfully mirrored tag ${NEW_TAG} to GitHub"
+  needs: [ "create_tag" ]
+
+notify_team:
+  stage: notify
+  image: ${MAVEN_JAVA17_IMAGE}
+  script:
+  - |
+    curl -X POST "${TEAMS_WEBHOOK_URL}" \
+        -H "Content-Type: application/json" \
+        -d '{
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": "Successfully deployed tag '"${NEW_TAG}"' to public GitHub repository",
+            "themeColor": "28a745",
+            "title": "✅ Deployment Successful",
+            "sections": [{
+                "activityTitle": "Tag '"${NEW_TAG}"' deployed to GitHub",
+                "facts": [
+                    {"name": "Tag:", "value": "'"${NEW_TAG}"'"},
+                    {"name": "Branch:", "value": "V1"},
+                    {"name": "Repository:", "value": "'"${GITHUB_REPO_URL}"'"}
+                ],
+                "markdown": true
+            }],
+            "potentialAction": [{
+                "@type": "OpenUri",
+                "name": "View Pipeline",
+                "targets": [{"os": "default", "uri": "'"${CI_PIPELINE_URL}"'"}]
+            }]
+        }'
+  when: on_success
+
+notify_failure:
+  stage: notify
+  image: ${MAVEN_JAVA17_IMAGE}
+  script:
+  - |
+    curl -X POST "${TEAMS_WEBHOOK_URL}" \
+        -H "Content-Type: application/json" \
+        -d '{
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": "Failed to deploy tag '"${NEW_TAG}"' to public GitHub repository",
+            "themeColor": "dc3545",
+            "title": "❌ Deployment Failed",
+            "sections": [{
+                "activityTitle": "Tag '"${NEW_TAG}"' deployment failed",
+                "facts": [
+                    {"name": "Tag:", "value": "'"${NEW_TAG}"'"},
+                    {"name": "Branch:", "value": "V1"}
+                ],
+                "markdown": true
+            }],
+            "potentialAction": [{
+                "@type": "OpenUri",
+                "name": "View Pipeline",
+                "targets": [{"os": "default", "uri": "'"${CI_PIPELINE_URL}"'"}]
+            }]
+        }'
+  when: on_failure
