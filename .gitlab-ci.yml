@@ -26,11 +26,8 @@ create_tag:
   - git config --global user.name "GitLab CI"
   script:
   - echo "Creating incremental tag"
-  # Get latest tag
   - LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
   - echo "Latest tag: ${LATEST_TAG:-none}"
-
-  # Calculate next version (increment patch version)
   - |
     if [ -z "$LATEST_TAG" ]; then
         NEW_TAG="v1.0.0"
@@ -42,14 +39,10 @@ create_tag:
         PATCH=$((PATCH + 1))
         NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
     fi
-
   - echo "Creating new tag: ${NEW_TAG}"
   - git tag -a ${NEW_TAG} -m "Auto-generated release ${NEW_TAG}"
-
-  # Push tag back to GitLab
   - git remote set-url origin https://oauth2:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git
   - git push origin ${NEW_TAG}
-
   - echo "NEW_TAG=${NEW_TAG}" >> build.env
   artifacts:
     reports:
@@ -76,13 +69,10 @@ mirror_to_github:
   - git config --global user.name "GitLab CI"
   script:
   - echo "Mirroring tag ${NEW_TAG} to GitHub"
-
   - git remote add github git@github.com:your-org/your-public-repo.git || git remote set-url github git@github.com:your-org/your-public-repo.git
   - git fetch --all --tags
-
   - git push github ${CI_COMMIT_SHA}:refs/heads/main --force
   - git push github ${NEW_TAG}
-
   - echo "Successfully mirrored tag ${NEW_TAG} to GitHub"
   needs: [ "create_tag" ]
 
