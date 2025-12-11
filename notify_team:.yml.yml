@@ -1,0 +1,58 @@
+notify_team:
+  stage: notify
+  image: ${MAVEN_JAVA17_IMAGE}
+  script:
+  - |
+    curl -X POST "${TEAMS_WEBHOOK_URL}" \
+        -H "Content-Type: application/json" \
+        -d '{
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": "Successfully deployed tag '"${NEW_TAG}"' to public GitHub repository",
+            "themeColor": "28a745",
+            "title": "✅ Deployment Successful",
+            "sections": [{
+                "activityTitle": "Tag '"${NEW_TAG}"' deployed to GitHub",
+                "facts": [
+                    {"name": "Tag:", "value": "'"${NEW_TAG}"'"},
+                    {"name": "Branch:", "value": "V1"},
+                    {"name": "Repository:", "value": "'"${GITHUB_REPO_URL}"'"}
+                ],
+                "markdown": true
+            }],
+            "potentialAction": [{
+                "@type": "OpenUri",
+                "name": "View Pipeline",
+                "targets": [{"os": "default", "uri": "'"${CI_PIPELINE_URL}"'"}]
+            }]
+        }'
+  when: on_success
+
+notify_failure:
+  stage: notify
+  image: ${MAVEN_JAVA17_IMAGE}
+  script:
+  - |
+    curl -X POST "${TEAMS_WEBHOOK_URL}" \
+        -H "Content-Type: application/json" \
+        -d '{
+            "@type": "MessageCard",
+            "@context": "https://schema.org/extensions",
+            "summary": "Failed to deploy tag '"${NEW_TAG}"' to public GitHub repository",
+            "themeColor": "dc3545",
+            "title": "❌ Deployment Failed",
+            "sections": [{
+                "activityTitle": "Tag '"${NEW_TAG}"' deployment failed",
+                "facts": [
+                    {"name": "Tag:", "value": "'"${NEW_TAG}"'"},
+                    {"name": "Branch:", "value": "V1"}
+                ],
+                "markdown": true
+            }],
+            "potentialAction": [{
+                "@type": "OpenUri",
+                "name": "View Pipeline",
+                "targets": [{"os": "default", "uri": "'"${CI_PIPELINE_URL}"'"}]
+            }]
+        }'
+  when: on_failure
