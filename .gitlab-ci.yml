@@ -1,5 +1,13 @@
 # .gitlab-ci.yml
 # Pipeline to auto-tag and mirror code to public GitHub repository on V1 branch merges
+.git_config_cmds-shared:
+  script:
+    - echo "START git_config_cmds-shared"
+    - git config user.email "$GITLAB_USER@$CI_SERVER_HOST"
+    - git config user.name $GITLAB_USER
+    - git config http.sslVerify false
+    - echo "END git_config_cmds-shared"
+
 stages:
   - tag
   - validate
@@ -15,9 +23,12 @@ create_tag:
   stage: tag
   image: ${MAVEN_JAVA17_IMAGE}
   before_script:
-  - apk add --no-cache curl jq
-  - git config --global user.email "ci@yourcompany.com"
-  - git config --global user.name "GitLab CI"
+  - !reference [.git_config_cmds-shared, script]
+  - echo $MAVEN_JAVA17_IMAGE
+  - echo $SRE_REPO_URL
+  - export SCRIPTS_DIR=$(mktemp -d)
+  - git checkout -B "$CI_COMMIT_REF_NAME"
+
   script:
   - echo "Creating incremental tag"
   - LATEST_TAG=$(git tag -l "v*" --sort=-v:refname | head -n 1)
