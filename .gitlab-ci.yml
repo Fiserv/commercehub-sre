@@ -131,7 +131,7 @@ validate_tag:
 
 # -----------------------------
 # Mirror to GitHub via PAT/HTTPS
-# Push ONLY 'v1' branch and ONLY the new tag (v$NEW_VERSION)
+# Push ONLY 'v1' branch and ONLY the new tag (v$NEW_VERSION).        
 # -----------------------------
 mirror_to_github:
   stage: mirror
