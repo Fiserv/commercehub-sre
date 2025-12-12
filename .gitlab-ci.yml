@@ -37,7 +37,6 @@ stages:
 - tag
 - validate
 - mirror
-- notify
 
 # Run only on V1 branch pushes
 workflow:
@@ -220,63 +219,3 @@ mirror_to_github:
 # -----------------------------
 # Notifications
 # -----------------------------
-notify_team:
-  extends: .notify_template
-  needs:
-  - create_tag
-  - mirror_to_github
-  variables:
-    WEBHOOK_PAYLOAD: >-
-      {
-        "@type": "MessageCard",
-        "@context": "https://schema.org/extensions",
-        "summary": "Successfully deployed tag ${NEW_TAG} (${BUMP_TYPE}) to public GitHub repository",
-        "themeColor": "28a745",
-        "title": "✅ Deployment Successful",
-        "sections": [{
-          "activityTitle": "Tag ${NEW_TAG} (${BUMP_TYPE}) deployed to GitHub",
-          "facts": [
-            {"name": "Tag:", "value": "${NEW_TAG}"},
-            {"name": "Version:", "value": "${NEW_VERSION}"},
-            {"name": "Bump Type:", "value": "${BUMP_TYPE}"},
-            {"name": "Branch:", "value": "v1"}
-          ],
-          "markdown": true
-        }],
-        "potentialAction": [{
-          "@type": "OpenUri",
-          "name": "View Pipeline",
-          "targets": [{"os": "default", "uri": "${CI_PIPELINE_URL}"}]
-        }]
-      }
-  when: on_success
-
-notify_failure:
-  extends: .notify_template
-  needs:
-  - create_tag
-  - mirror_to_github
-  variables:
-    WEBHOOK_PAYLOAD: >-
-      {
-        "@type": "MessageCard",
-        "@context": "https://schema.org/extensions",
-        "summary": "Failed to deploy tag ${NEW_TAG} (${BUMP_TYPE}) to public GitHub repository",
-        "themeColor": "dc3545",
-        "title": "❌ Deployment Failed",
-        "sections": [{
-          "activityTitle": "Tag ${NEW_TAG} (${BUMP_TYPE}) deployment failed",
-          "facts": [
-            {"name": "Tag:", "value": "${NEW_TAG}"},
-            {"name": "Version:", "value": "${NEW_VERSION}"},
-            {"name": "Bump Type:", "value": "${BUMP_TYPE}"},
-            {"name": "Branch:", "value": "v1"}
-          ],
-          "markdown": true
-        }],
-        "potentialAction": [{
-          "@type": "OpenUri",
-          "name": "View Pipeline",
-          "targets": [{"os": "default", "uri": "${CI_PIPELINE_URL}"}]
-        }]
-      }
