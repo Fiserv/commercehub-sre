@@ -21,7 +21,6 @@
   image: ${MAVEN_JAVA17_IMAGE}
   before_script:
   - set -euo pipefail
-  - yum install -y curl
   script:
   - curl -X POST "${TEAMS_WEBHOOK_URL}" -H "Content-Type: application/json" -d "${WEBHOOK_PAYLOAD}"
 
@@ -51,8 +50,6 @@ create_tag:
   image: ${MAVEN_JAVA17_IMAGE}
   extends: .git_config_cmds
   before_script:
-  - set -euo pipefail
-  - yum install -y git jq curl
   - git checkout -B "$CI_COMMIT_REF_NAME"
   - git fetch origin --prune
   - git fetch --tags
@@ -181,8 +178,6 @@ mirror_to_github:
   dependencies:
   - create_tag
   before_script:
-  - set -euo pipefail
-  - yum install -y git
   - git config --global user.email "$GITLAB_USER@$CI_SERVER_HOST"
   - git config --global user.name "$GITLAB_USER"
   - git fetch --all --tags
