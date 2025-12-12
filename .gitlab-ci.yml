@@ -1,4 +1,3 @@
-
 # .gitlab-ci.yml
 # Auto-tag & mirror to GitHub on V1 merges
 # Default bump: MINOR (X.(Y+1).0)
@@ -10,21 +9,21 @@
 # -----------------------------
 .git_config_cmds:
   before_script:
-    - set -euo pipefail
-    - echo "START git_config_cmds"
-    - git config user.email "$GITLAB_USER@$CI_SERVER_HOST"
-    - git config user.name "$GITLAB_USER"
-    - git config http.sslVerify false
-    - echo "END git_config_cmds"
+  - set -euo pipefail
+  - echo "START git_config_cmds"
+  - git config user.email "$GITLAB_USER@$CI_SERVER_HOST"
+  - git config user.name "$GITLAB_USER"
+  - git config http.sslVerify false
+  - echo "END git_config_cmds"
 
 .notify_template:
   stage: notify
   image: ${MAVEN_JAVA17_IMAGE}
   before_script:
-    - set -euo pipefail
-    - yum install -y curl
+  - set -euo pipefail
+  - yum install -y curl
   script:
-    - curl -X POST "${TEAMS_WEBHOOK_URL}" -H "Content-Type: application/json" -d "${WEBHOOK_PAYLOAD}"
+  - curl -X POST "${TEAMS_WEBHOOK_URL}" -H "Content-Type: application/json" -d "${WEBHOOK_PAYLOAD}"
 
 # -----------------------------
 # Global configuration
@@ -35,15 +34,15 @@ variables:
   VERSION_FILE: "VERSION"
 
 stages:
-  - tag
-  - validate
-  - mirror
-  - notify
+- tag
+- validate
+- mirror
+- notify
 
 # Run only on V1 branch pushes
 workflow:
   rules:
-    - if: '$CI_COMMIT_BRANCH == "V1" && $CI_PIPELINE_SOURCE == "push"'
+  - if: '$CI_COMMIT_BRANCH == "V1" && $CI_PIPELINE_SOURCE == "push"'
 
 # -----------------------------
 # Tag creation job (minor vs patch based on source branch name)
@@ -53,98 +52,98 @@ create_tag:
   image: ${MAVEN_JAVA17_IMAGE}
   extends: .git_config_cmds
   before_script:
-    - set -euo pipefail
-    - yum install -y git jq curl
-    - git checkout -B "$CI_COMMIT_REF_NAME"
-    - git fetch origin --prune
-    - git fetch --tags
+  - set -euo pipefail
+  - yum install -y git jq curl
+  - git checkout -B "$CI_COMMIT_REF_NAME"
+  - git fetch origin --prune
+  - git fetch --tags
   script:
-    - echo "Determining bump type based on source branch (hotfix/* or hotfix-*)"
+  - echo "Determining bump type based on source branch (hotfix/* or hotfix-*)"
 
-    # Detect hotfix via MR variable (if present), else via merge commit's second parent
-    - |
-      HOTFIX_BUMP="false"
+  # Detect hotfix via MR variable (if present), else via merge commit's second parent
+  - |
+    HOTFIX_BUMP="false"
 
-      SRC_BRANCH="${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-}"
-      if [ -n "${SRC_BRANCH}" ]; then
-        # MR pipelines: use source branch name directly
-        if echo "${SRC_BRANCH}" | grep -Eqi '^hotfix(/|-)' ; then
+    SRC_BRANCH="${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-}"
+    if [ -n "${SRC_BRANCH}" ]; then
+      # MR pipelines: use source branch name directly
+      if echo "${SRC_BRANCH}" | grep -Eqi '^hotfix(/|-)' ; then
+        HOTFIX_BUMP="true"
+        echo "Detected hotfix via MR source branch: ${SRC_BRANCH}"
+      else
+        echo "MR source branch is not hotfix: ${SRC_BRANCH}"
+      fi
+    else
+      # Push pipeline on V1: infer source branch from merge commit's second parent
+      PINFO="$(git rev-list --parents -n 1 "${CI_COMMIT_SHA}")"
+      set -- ${PINFO}
+      if [ $# -ge 3 ]; then
+        P2="$3"
+        echo "Merge commit detected; second parent: ${P2}"
+        # Find remote branches containing the second parent and matching hotfix pattern
+        BR_MATCH="$(git branch -r --contains "${P2}" | sed 's/^[ *]*//' | grep -E 'origin/hotfix(/|-)' || true)"
+        if [ -n "${BR_MATCH}" ]; then
           HOTFIX_BUMP="true"
-          echo "Detected hotfix via MR source branch: ${SRC_BRANCH}"
+          echo "Detected hotfix source branch via second parent:"
+          echo "${BR_MATCH}"
         else
-          echo "MR source branch is not hotfix: ${SRC_BRANCH}"
+          echo "No remote hotfix branches contain ${P2}; defaulting to MINOR bump"
         fi
       else
-        # Push pipeline on V1: infer source branch from merge commit's second parent
-        PINFO="$(git rev-list --parents -n 1 "${CI_COMMIT_SHA}")"
-        set -- ${PINFO}
-        if [ $# -ge 3 ]; then
-          P2="$3"
-          echo "Merge commit detected; second parent: ${P2}"
-          # Find remote branches containing the second parent and matching hotfix pattern
-          BR_MATCH="$(git branch -r --contains "${P2}" | sed 's/^[ *]*//' | grep -E 'origin/hotfix(/|-)' || true)"
-          if [ -n "${BR_MATCH}" ]; then
-            HOTFIX_BUMP="true"
-            echo "Detected hotfix source branch via second parent:"
-            echo "${BR_MATCH}"
-          else
-            echo "No remote hotfix branches contain ${P2}; defaulting to MINOR bump"
-          fi
-        else
-          echo "Not a merge commit; defaulting to MINOR bump"
-        fi
+        echo "Not a merge commit; defaulting to MINOR bump"
       fi
+    fi
 
-    - LATEST_TAG="$(git tag -l "${TAG_PREFIX}*" --sort=-v:refname | head -n 1 || true)"
-    - echo "Latest tag: ${LATEST_TAG:-none}"
+  - LATEST_TAG="$(git tag -l "${TAG_PREFIX}*" --sort=-v:refname | head -n 1 || true)"
+  - echo "Latest tag ${LATEST_TAG:-none}"
 
-    # Ensure VERSION file exists (init from latest tag or default)
-    - |
-      if [ ! -f "${VERSION_FILE}" ]; then
-        if [ -z "${LATEST_TAG}" ]; then
-          echo "${INITIAL_VERSION}" > "${VERSION_FILE}"
-          echo "Initialized ${VERSION_FILE} with ${INITIAL_VERSION}"
-        else
-          echo "${LATEST_TAG#${TAG_PREFIX}}" > "${VERSION_FILE}"
-          echo "Initialized ${VERSION_FILE} from latest tag ${LATEST_TAG}"
-        fi
-      fi
-
-    # Compute next version: default MINOR; hotfix => PATCH
-    - |
-      CURRENT_VERSION="$(cat "${VERSION_FILE}")"
-      MAJOR="$(echo "${CURRENT_VERSION}" | cut -d. -f1)"
-      MINOR="$(echo "${CURRENT_VERSION}" | cut -d. -f2)"
-      PATCH="$(echo "${CURRENT_VERSION}" | cut -d. -f3)"
-
-      if [ "${HOTFIX_BUMP}" = "true" ]; then
-        PATCH="$((PATCH + 1))"
-        NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-        BUMP_TYPE="patch"
+  # Ensure VERSION file exists (init from latest tag or default)
+  - |
+    if [ ! -f "${VERSION_FILE}" ]; then
+      if [ -z "${LATEST_TAG}" ]; then
+        echo "${INITIAL_VERSION}" > "${VERSION_FILE}"
+        echo "Initialized ${VERSION_FILE} with ${INITIAL_VERSION}"
       else
-        MINOR="$((MINOR + 1))"
-        PATCH="0"
-        NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-        BUMP_TYPE="minor"
+        echo "${LATEST_TAG#${TAG_PREFIX}}" > "${VERSION_FILE}"
+        echo "Initialized ${VERSION_FILE} from latest tag ${LATEST_TAG}"
       fi
+    fi
 
-      NEW_TAG="${TAG_PREFIX}${NEW_VERSION}"
-      echo "Computed ${BUMP_TYPE} bump -> NEW_TAG=${NEW_TAG}"
-      echo "NEW_TAG=${NEW_TAG}" >> build.env
-      echo "NEW_VERSION=${NEW_VERSION}" >> build.env
-      echo "BUMP_TYPE=${BUMP_TYPE}" >> build.env
+  # Compute next version: default MINOR; hotfix => PATCH
+  - |
+    CURRENT_VERSION="$(cat "${VERSION_FILE}")"
+    MAJOR="$(echo "${CURRENT_VERSION}" | cut -d. -f1)"
+    MINOR="$(echo "${CURRENT_VERSION}" | cut -d. -f2)"
+    PATCH="$(echo "${CURRENT_VERSION}" | cut -d. -f3)"
 
-    # Update VERSION and commit if changed
-    - echo "${NEW_VERSION}" > "${VERSION_FILE}"
-    - git add "${VERSION_FILE}"
-    - git commit -m "chore(${CI_COMMIT_REF_NAME}): ${BUMP_TYPE} bump -> ${NEW_TAG}" || echo "No changes to commit"
+    if [ "${HOTFIX_BUMP}" = "true" ]; then
+      PATCH="$((PATCH + 1))"
+      NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+      BUMP_TYPE="patch"
+    else
+      MINOR="$((MINOR + 1))"
+      PATCH="0"
+      NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+      BUMP_TYPE="minor"
+    fi
 
-    # Tag and push
-    - git tag -a "${NEW_TAG}" -m "Auto-generated ${BUMP_TYPE} release ${NEW_TAG}"
-    - git remote set-url origin "https://oauth2:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-    - git push origin "${CI_COMMIT_REF_NAME}"
-    - git push origin "${NEW_TAG}"
-    - echo "SUCCESS: created and pushed ${BUMP_TYPE} tag ${NEW_TAG} on branch ${CI_COMMIT_REF_NAME}"
+    NEW_TAG="${TAG_PREFIX}${NEW_VERSION}"
+    echo "Computed ${BUMP_TYPE} bump -> NEW_TAG=${NEW_TAG}"
+    echo "NEW_TAG=${NEW_TAG}" >> build.env
+    echo "NEW_VERSION=${NEW_VERSION}" >> build.env
+    echo "BUMP_TYPE=${BUMP_TYPE}" >> build.env
+
+  # Update VERSION and commit if changed
+  - echo "${NEW_VERSION}" > "${VERSION_FILE}"
+  - git add "${VERSION_FILE}"
+  - git commit -m "chore(${CI_COMMIT_REF_NAME}) ${BUMP_TYPE} bump -> ${NEW_TAG}" || echo "No changes to commit"
+
+  # Tag and push
+  - git tag -a "${NEW_TAG}" -m "Auto-generated ${BUMP_TYPE} release ${NEW_TAG}"
+  - git remote set-url origin "https://oauth2:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+  - git push origin "${CI_COMMIT_REF_NAME}"
+  - git push origin "${NEW_TAG}"
+  - echo "SUCCESS created and pushed ${BUMP_TYPE} tag ${NEW_TAG} on branch ${CI_COMMIT_REF_NAME}"
   artifacts:
     reports:
       dotenv: build.env
@@ -156,21 +155,21 @@ validate_tag:
   stage: validate
   image: ${MAVEN_JAVA17_IMAGE}
   needs:
-    - create_tag
+  - create_tag
   before_script:
-    - set -euo pipefail
-    - yum install -y git
-    - git fetch --all --tags
+  - set -euo pipefail
+  - yum install -y git
+  - git fetch --all --tags
   script:
-    - echo "Validating tag ${NEW_TAG} (bump type: ${BUMP_TYPE})"
-    - echo "Commit SHA ${CI_COMMIT_SHA}"
-    - |
-      if git rev-parse "${NEW_TAG}" >/dev/null 2>&1; then
-        echo "OK: tag ${NEW_TAG} exists"
-      else
-        echo "ERROR: tag ${NEW_TAG} not found"
-        exit 1
-      fi
+  - echo "Validating tag ${NEW_TAG} (bump type ${BUMP_TYPE})"
+  - echo "Commit SHA ${CI_COMMIT_SHA}"
+  - |
+    if git rev-parse "${NEW_TAG}" >/dev/null 2>&1; then
+      echo "OK: tag ${NEW_TAG} exists"
+    else
+      echo "ERROR: tag ${NEW_TAG} not found"
+      exit 1
+    fi
 
 # -----------------------------
 # Mirror to GitHub (push ONLY v1 and ONLY the new tag via PAT/HTTPS)
@@ -179,44 +178,44 @@ mirror_to_github:
   stage: mirror
   image: amazonlinux:2
   needs:
-    - create_tag
+  - create_tag
   dependencies:
-    - create_tag
+  - create_tag
   before_script:
-    - set -euo pipefail
-    - yum install -y git
-    - git config --global user.email "$GITLAB_USER@$CI_SERVER_HOST"
-    - git config --global user.name "$GITLAB_USER"
-    - git fetch --all --tags
+  - set -euo pipefail
+  - yum install -y git
+  - git config --global user.email "$GITLAB_USER@$CI_SERVER_HOST"
+  - git config --global user.name "$GITLAB_USER"
+  - git fetch --all --tags
   script:
-    - echo "Mirroring (PAT/HTTPS): push ONLY branch 'v1' and ONLY tag ${NEW_TAG}"
+  - echo "Mirroring (PAT/HTTPS) push ONLY branch 'v1' and ONLY tag ${NEW_TAG}"
 
-    # Validate required vars
-    - |
-      if [ -z "${GITHUB_PUSH_URL:-}" ]; then
-        echo "ERROR: GITHUB_PUSH_URL CI/CD variable is missing (expected HTTPS with PAT: https://<user>:<pat>@github.com/<org>/<repo>.git)"
-        exit 1
-      fi
-      if [ -z "${NEW_VERSION:-}" ]; then
-        echo "ERROR: NEW_VERSION missing from dotenv artifacts"
-        exit 1
-      fi
+  # Validate required vars
+  - |
+    if [ -z "${GITHUB_PUSH_URL:-}" ]; then
+      echo "ERROR: GITHUB_PUSH_URL CI/CD variable is missing (expected HTTPS with PAT: https://<user>:<pat>@github.com/<org>/<repo>.git)"
+      exit 1
+    fi
+    if [ -z "${NEW_VERSION:-}" ]; then
+      echo "ERROR: NEW_VERSION missing from dotenv artifacts"
+      exit 1
+    fi
 
-    # Ensure tag exists locally
-    - |
-      if ! git rev-parse "${NEW_TAG}" >/dev/null 2>&1; then
-        echo "ERROR: tag ${NEW_TAG} not found locally"
-        exit 1
-      fi
+  # Ensure tag exists locally
+  - |
+    if ! git rev-parse "${NEW_TAG}" >/dev/null 2>&1; then
+      echo "ERROR: tag ${NEW_TAG} not found locally"
+      exit 1
+    fi
 
-    # Configure remote (PAT/HTTPS) and connectivity check
-    - git remote add github "${GITHUB_PUSH_URL}" || git remote set-url github "${GITHUB_PUSH_URL}"
-    - git ls-remote github >/dev/null 2>&1 || { echo "ERROR: GitHub unreachable"; exit 1; }
+  # Configure remote (PAT/HTTPS) and connectivity check
+  - git remote add github "${GITHUB_PUSH_URL}" || git remote set-url github "${GITHUB_PUSH_URL}"
+  - git ls-remote github >/dev/null 2>&1 || { echo "ERROR GitHub unreachable"; exit 1; }
 
-    # Push ONLY v1 branch and ONLY the new tag
-    - git push github v1
-    - git push github "v${NEW_VERSION}"
-    - echo "SUCCESS: mirrored branch v1 and tag v${NEW_VERSION} to GitHub"
+  # Push ONLY v1 branch and ONLY the new tag
+  - git push github v1
+  - git push github "v${NEW_VERSION}"
+  - echo "SUCCESS mirrored branch v1 and tag v${NEW_VERSION} to GitHub"
 
 # -----------------------------
 # Notifications
@@ -224,8 +223,8 @@ mirror_to_github:
 notify_team:
   extends: .notify_template
   needs:
-    - create_tag
-    - mirror_to_github
+  - create_tag
+  - mirror_to_github
   variables:
     WEBHOOK_PAYLOAD: >-
       {
@@ -255,8 +254,8 @@ notify_team:
 notify_failure:
   extends: .notify_template
   needs:
-    - create_tag
-    - mirror_to_github
+  - create_tag
+  - mirror_to_github
   variables:
     WEBHOOK_PAYLOAD: >-
       {
@@ -281,4 +280,3 @@ notify_failure:
           "targets": [{"os": "default", "uri": "${CI_PIPELINE_URL}"}]
         }]
       }
- 
