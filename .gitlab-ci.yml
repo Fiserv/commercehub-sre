@@ -9,6 +9,8 @@ variables:
   GITHUB_RELEASE_BRANCH: "v1"   # GitHub branch to mirror
   TAG_PREFIX: "v"
   INITIAL_VERSION: "0.1.0"      # used only if no tags exist yet
+  GITHUB_PUSH_URL: "https://github.com/Fiserv/commercehub-sre"
+  GITHUB_PUBLIC_REPO_TOKEN_RKOLLA1 : "${GITHUB_PUBLIC_REPO_TOKEN_RKOLLA1}"
 
 stages:
   - tag
@@ -138,27 +140,24 @@ mirror_to_github:
   image: ${MAVEN_JAVA17_IMAGE}
   needs: [ "create_tag" ]
   dependencies: [ "create_tag" ]
-  before_script:
-    - set -euo pipefail
-    - git config --global user.email "$GITLAB_USER@$CI_SERVER_HOST"
-    - git config --global user.name "$GITLAB_USER"
-    - git fetch --tags
   script:
-    - echo "Mirroring via PAT/HTTPS branch '${GITHUB_RELEASE_BRANCH}' and tag ${NEW_TAG}"
-    # Validate required vars and ensure tag exists locally
-    - |
-      [ -n "${GITHUB_PUSH_URL:-}" ] || { echo "ERROR: GITHUB_PUSH_URL missing (https://<user>:<pat>@github.com/<org>/<repo>.git)"; exit 1; }
-      [ -n "${NEW_VERSION:-}" ]     || { echo "ERROR: NEW_VERSION missing from dotenv"; exit 1; }
-      git rev-parse "${NEW_TAG}" >/dev/null 2>&1 || { echo "ERROR: tag ${NEW_TAG} not found locally"; exit 1; }
+  - echo "Mirroring via PAT/HTTPS branch '${GITHUB_RELEASE_BRANCH}' and tag ${NEW_TAG}"
+  # Construct authenticated GitHub URL using PAT
+  - GITHUB_AUTH_URL="https://oauth2:${GITHUB_PUBLIC_REPO_TOKEN_RKOLLA1}@github.com/Fiserv/commercehub-sre.git"
+  # Validate required vars and ensure tag exists locally
+  - |
+    [ -n "${GITHUB_AUTH_URL:-}" ] || { echo "ERROR: GITHUB_AUTH_URL missing"; exit 1; }
+    [ -n "${NEW_VERSION:-}" ]     || { echo "ERROR: NEW_VERSION missing from dotenv"; exit 1; }
+    git rev-parse "${NEW_TAG}" >/dev/null 2>&1 || { echo "ERROR: tag ${NEW_TAG} not found locally"; exit 1; }
 
-    # Configure PAT remote and connectivity
-    - git remote add github "${GITHUB_PUSH_URL}" || git remote set-url github "${GITHUB_PUSH_URL}"
-    - git ls-remote github >/dev/null 2>&1 || { echo "ERROR GitHub unreachable"; exit 1; }
-    # Ensure a local 'v1' branch points at the current commit, then push only v1 and only the new tag
-    - git branch -f "${GITHUB_RELEASE_BRANCH}" "${CI_COMMIT_SHA}"
-    - git push github "${GITHUB_RELEASE_BRANCH}"
-    - git push github "v${NEW_VERSION}"
-    - echo "SUCCESS mirrored '${GITHUB_RELEASE_BRANCH}' and tag v${NEW_VERSION} to GitHub"
+  # Configure PAT remote and connectivity
+  - git remote add github "${GITHUB_AUTH_URL}" || git remote set-url github "${GITHUB_AUTH_URL}"
+  - git ls-remote github >/dev/null 2>&1 || { echo "ERROR GitHub unreachable"; exit 1; }
+  # Ensure a local 'v1' branch points at the current commit, then push only v1 and only the new tag
+  - git branch -f "${GITHUB_RELEASE_BRANCH}" "${CI_COMMIT_SHA}"
+  - git push github "${GITHUB_RELEASE_BRANCH}"
+  - git push github "v${NEW_VERSION}"
+  - echo "SUCCESS mirrored '${GITHUB_RELEASE_BRANCH}' and tag v${NEW_VERSION} to GitHub"# e.g. https://<user>:<pat>@github.com/<org>/<repo>.git
 
 # -----------------------------
 # Notifications
