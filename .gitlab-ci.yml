@@ -99,7 +99,7 @@ create_tag:
 
     # Step 1: Create and push the release tag
     - git tag -a "${NEW_TAG}" -m "Release version ${RELEASE_VERSION}"
-    - git remote set-url origin "https://${GIT_ONEFISERV_REPO_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git remote set-url origin "https://oauth2:${GIT_ONEFISERV_REPO_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git push origin "${NEW_TAG}"
     # Step 2: Update VERSION file to release version and commit
     - echo "${RELEASE_VERSION}" > VERSION
