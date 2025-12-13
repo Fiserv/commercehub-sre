@@ -157,7 +157,8 @@ mirror_to_github:
   - git branch -f "${GITHUB_RELEASE_BRANCH}" "${CI_COMMIT_SHA}"
   - git push github "${GITHUB_RELEASE_BRANCH}"
   - git push github "v${NEW_VERSION}"
-  - echo "SUCCESS mirrored '${GITHUB_RELEASE_BRANCH}' and tag v${NEW_VERSION} to GitHub"# e.g. https://<user>:<pat>@github.com/<org>/<repo>.git
+  - echo "SUCCESS mirrored '${GITHUB_RELEASE_BRANCH}' and tag v${NEW_VERSION} to GitHub"
+   # e.g. https://<user>:<pat>@github.com/<org>/<repo>.git
 
 # -----------------------------
 # Notifications
